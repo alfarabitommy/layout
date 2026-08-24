@@ -1,0 +1,31 @@
+# --- Kredensial & konfigurasi lokal ---
+.env
+.env.*
+!.env.example
+
+# --- Sistem operasi / macOS / Windows ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# --- IDE & editor ---
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# --- Log & dump lokal ---
+*.log
+backups/
+*.sql.gz
+db_layout.sql.local
+
+# --- Upload runtime (isi media) — hanya .htaccess & .gitkeep yang DI-TRACK ---
+/uploads/gallery/*
+/uploads/videos/*
+!/uploads/gallery/.gitkeep
+!/uploads/videos/.gitkeep
+!/uploads/.htaccess
+
+# --- Tooling metadata ---
+.reasonix/

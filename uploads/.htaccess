@@ -1,0 +1,26 @@
+# uploads/.htaccess — Perlindungan direktori media (Phase 1)
+# Berlaku juga untuk subdirektori gallery/ dan videos/.
+
+# 1. Matikan directory listing
+Options -Indexes
+<IfModule mod_autoindex.c>
+    IndexIgnore *
+</IfModule>
+
+# 2. Blok akses ke file dotfile (mis. .DS_Store, .htaccess, .git)
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+
+# 3. Larang EKSEKUSI skrip apa pun di dalam uploads/
+#    (mencakup multi-suffix bypass seperti file.php.jpg)
+<FilesMatch "\.(php|php3|php4|php5|php7|phtml|phar|pl|py|cgi|asp|aspx|jsp|sh|exe|bat|cmd)(\..*)?$">
+    Require all denied
+</FilesMatch>
+
+# 4. Lepaskan handler skrip yang mungkin terpasang (Apache 2.4)
+<IfModule mod_php.c>
+    php_flag engine off
+</IfModule>
+RemoveHandler .php .php3 .php4 .php5 .php7 .phtml .phar
+RemoveType    .php .php3 .php4 .php5 .php7 .phtml .phar
