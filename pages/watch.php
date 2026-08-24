@@ -15,26 +15,43 @@ $tags_stmt = $conn->prepare("SELECT t.name, t.slug FROM tags t JOIN video_tags v
 $tags_stmt->execute([$video['id']]);
 $tags = $tags_stmt->fetchAll(PDO::FETCH_ASSOC);
 
-// --- PERSIAPAN DATA UNTUK SEO ---
+// --- PERSIAPAN DATA UNTUK SEO (nilai mentah — escaping tunggal di header.php) ---
 $page_title = $video['title'];
-$meta_description = !empty($video['meta_description']) ? $video['meta_description'] : 'Nonton video ' . htmlspecialchars($video['title']) . ' kualitas HD gratis hanya di BokepAja.';
+$meta_description = !empty($video['meta_description'])
+    ? $video['meta_description']
+    : 'Nonton video ' . $video['title'] . ' kualitas HD gratis hanya di ' . APP_NAME . '.';
 $meta_keywords = implode(', ', array_column($tags, 'name'));
 
-// --- MEMBUAT SCHEMA MARKUP (JSON-LD) UNTUK VIDEO ---
-// Ini sangat penting untuk membantu Google memahami konten video Anda
-$schema_markup = '
-<script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "VideoObject",
-  "name": "' . addslashes(htmlspecialchars($video['title'])) . '",
-  "description": "' . addslashes(htmlspecialchars($meta_description)) . '",
-  "thumbnailUrl": "' . get_thumbnail_url($video['thumbnail_url']) . '",
-  "uploadDate": "' . date(DATE_ISO8601, strtotime($video['publish_at'])) . '",
-  "duration": "PT' . str_replace(':', 'M', $video['duration'] ?? '0M') . 'S",
-  "embedUrl": "' . BASE_URL . '/nonton/' . $video['slug'] . '"
+// OpenGraph — tipe video & gambar dari thumbnail (jika ada)
+$og_type = 'video.other';
+if (!empty($video['thumbnail_url'])) {
+    $og_image = get_thumbnail_url($video['thumbnail_url']);
 }
-</script>';
+
+// --- MEMBUAT SCHEMA MARKUP (JSON-LD) UNTUK VIDEO ---
+// Membangun array lalu json_encode() — aman untuk semua karakter (termasuk
+// tanda kutip / </script>) tanpa string concatenation yang rapuh.
+$schema_data = [
+    '@context'    => 'https://schema.org',
+    '@type'       => 'VideoObject',
+    'name'        => $video['title'],
+    'description' => $meta_description,
+    'uploadDate'  => date('Y-m-d', strtotime($video['publish_at'])),
+    'duration'    => format_iso8601_duration((string)($video['duration'] ?? '')),
+];
+// Thumbnail hanya disertakan bila benar-benar ada (jangan pakai placeholder)
+if (!empty($video['thumbnail_url'])) {
+    $schema_data['thumbnailUrl'] = get_thumbnail_url($video['thumbnail_url']);
+}
+// embedUrl — ambil src asli iframe dari embed_code bila tersedia
+if (preg_match('#src=["\']([^"\']+)["\']#i', $video['embed_code'], $m)) {
+    $schema_data['embedUrl'] = $m[1];
+} else {
+    $schema_data['embedUrl'] = BASE_URL . '/nonton/' . $video['slug'];
+}
+$schema_markup = '<script type="application/ld+json">'
+    . json_encode($schema_data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)
+    . '</script>';
 
 // Ambil 8 video terkait pertama
 $initial_related_limit = 8;
@@ -66,10 +83,8 @@ require 'partials/header.php';
         
         <!-- Wrapper baru untuk konten di bawah player -->
         <div class="watch-content-wrapper">
-            <!-- Iklan Slot #1 (Hanya Mobile) -->
-            <div class="ad-slot-watch-top ad-mobile-only" style="text-align: center; margin: 20px 0;">
-                <img src="https://placehold.co/300x100/333333/e0e0e0?text=Iklan+Mobile+%231" alt="Iklan">
-            </div>
+            <!-- Iklan Slot #1 (Hanya Mobile) — dinamis -->
+            <?php render_ad_slot('watch_top_mobile_1', 'ad-slot-watch-top ad-mobile-only'); ?>
 
             <div class="video-meta">
                 <h1><?php echo htmlspecialchars($video['title']); ?></h1>
@@ -90,10 +105,8 @@ require 'partials/header.php';
                 <?php endif; ?>
             </div>
             
-            <!-- Iklan Slot #2 (Hanya Mobile) -->
-            <div class="ad-slot-watch-top ad-mobile-only" style="text-align: center; margin: 20px 0;">
-                <img src="https://placehold.co/300x100/333333/e0e0e0?text=Iklan+Mobile+%232" alt="Iklan">
-            </div>
+            <!-- Iklan Slot #2 (Hanya Mobile) — dinamis -->
+            <?php render_ad_slot('watch_top_mobile_2', 'ad-slot-watch-top ad-mobile-only'); ?>
 
             <?php if (!empty($related_videos)): ?>
             <section class="related-videos">
@@ -106,7 +119,7 @@ require 'partials/header.php';
                     ?>
                         <div class="video-card">
                             <a href="<?php echo BASE_URL; ?>/nonton/<?php echo htmlspecialchars($related_video['slug']); ?>" class="thumbnail-container">
-                                <img src="<?php echo get_thumbnail_url($related_video['thumbnail_url']); ?>" alt="<?php echo htmlspecialchars($related_video['title']); ?>">
+                                <img src="<?php echo get_thumbnail_url($related_video['thumbnail_url']); ?>" alt="<?php echo htmlspecialchars($related_video['title']); ?>" loading="lazy">
                                 <span class="label-hd">HD</span>
                                 <?php if (!empty($related_video['duration'])): ?>
                                     <span class="label-duration"><?php echo htmlspecialchars($related_video['duration']); ?></span>
@@ -115,29 +128,31 @@ require 'partials/header.php';
                             <h3><a href="<?php echo BASE_URL; ?>/nonton/<?php echo htmlspecialchars($related_video['slug']); ?>"><?php echo htmlspecialchars($related_video['title']); ?></a></h3>
                         </div>
                     <?php 
-                        // Sisipkan iklan 300x100 setelah video ke-4
+                        // Sisipkan iklan 300x100 setelah video ke-4 (dinamis)
                         if ($video_count == 4): ?>
-                            <div class="ad-slot-in-feed">
-                                <img src="https://placehold.co/300x100/333333/e0e0e0?text=Iklan+300x100" alt="Iklan">
-                            </div>
+                            <?php render_ad_slot('watch_infeed_300x100', 'ad-slot-in-feed'); ?>
                         <?php endif; ?>
                     <?php endforeach; ?>
                 </div>
 
-                <!-- Iklan 300x250 di bawah grid video terkait -->
-                <div class="ad-slot-bottom-rectangle">
-                    <img src="https://placehold.co/300x250/333333/e0e0e0?text=Iklan+300x250" alt="Iklan">
-                </div>
+                <!-- Iklan 300x250 di bawah grid video terkait (dinamis) -->
+                <?php render_ad_slot('watch_bottom_rectangle', 'ad-slot-bottom-rectangle'); ?>
             </section>
             <?php endif; ?>
         </div> <!-- Akhir dari watch-content-wrapper -->
     </div>
 
+    <?php
+    // Sidebar (desktop) — hanya dirender jika slot aktif agar tidak ada
+    // container kosong di layout.
+    ob_start();
+    render_ad_slot('watch_sidebar', 'ad-slot-sidebar');
+    $watch_sidebar_ad = ob_get_clean();
+    if ($watch_sidebar_ad !== ''): ?>
     <aside class="watch-sidebar ad-desktop-only">
-        <div class="ad-slot-sidebar">
-            <img src="https://placehold.co/300x100/333333/e0e0e0?text=Iklan+Sidebar" alt="Iklan">
-        </div>
+        <?php echo $watch_sidebar_ad; ?>
     </aside>
+    <?php endif; ?>
 </div>
 
 <?php require 'partials/footer.php'; ?>

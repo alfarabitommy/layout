@@ -9,17 +9,13 @@ $photos_stmt = $conn->prepare("SELECT * FROM photos WHERE album_id = ?");
 $photos_stmt->execute([$album['id']]);
 $photos = $photos_stmt->fetchAll(PDO::FETCH_ASSOC);
 
-$page_title = "Album: " . htmlspecialchars($album['title']);
+$page_title = "Album: " . $album['title'];
+// OpenGraph — gambar sampul album
+if (!empty($album['cover_image_url'])) {
+    $og_image = get_thumbnail_url($album['cover_image_url']);
+}
 require 'partials/header.php';
 ?>
-<style>
-/* CSS untuk Lightbox */
-.lightbox { display: none; position: fixed; z-index: 999; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0,0,0,0.9); justify-content: center; align-items: center; }
-.lightbox-content { max-width: 90%; max-height: 80%; }
-.lightbox .close { position: absolute; top: 15px; right: 35px; color: #f1f1f1; font-size: 40px; font-weight: bold; cursor: pointer; }
-.lightbox .download { position: absolute; top: 15px; right: 85px; color: #f1f1f1; font-size: 20px; padding: 10px; text-decoration: none; background: #333; border-radius: 5px; }
-</style>
-
 <div class="content-box">
     <div class="page-description">
         <h2><?php echo htmlspecialchars($album['title']); ?></h2>
@@ -31,22 +27,18 @@ require 'partials/header.php';
             $photo_count++;
         ?>
             <div class="photo-item">
-                <img src="<?php echo BASE_URL . '/' . htmlspecialchars($photo['image_url']); ?>" onclick="openLightbox(this.src)">
+                <img src="<?php echo get_thumbnail_url($photo['image_url']); ?>" alt="<?php echo htmlspecialchars($album['title']); ?> - Foto <?php echo $photo_count; ?>" loading="lazy" onclick="openLightbox(this.src)">
             </div>
         <?php 
-            // Sisipkan iklan 300x100 setelah gambar ke-5
+            // Sisipkan iklan 300x100 setelah gambar ke-5 (dinamis)
             if ($photo_count == 5): ?>
-                <div class="ad-slot-in-feed">
-                    <img src="https://placehold.co/300x100.png?text=Iklan+300x100" alt="Iklan">
-                </div>
+                <?php render_ad_slot('album_infeed_300x100', 'ad-slot-in-feed'); ?>
             <?php endif; ?>
         <?php endforeach; ?>
     </div>
 
-    <!-- Iklan 300x250 di bawah grid foto -->
-    <div class="ad-slot-bottom-rectangle">
-        <img src="https://placehold.co/300x250.png?text=Iklan+300x250" alt="Iklan">
-    </div>
+    <!-- Iklan 300x250 di bawah grid foto (dinamis) -->
+    <?php render_ad_slot('album_bottom_rectangle', 'ad-slot-bottom-rectangle'); ?>
 </div>
 
 <!-- Lightbox HTML -->

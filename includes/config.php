@@ -22,3 +22,6 @@ if ($app_env === 'development') {
 
 // 2. BASE URL — tanpa garis miring di akhir
 define('BASE_URL', rtrim(env('BASE_URL', 'http://layout.test'), '/'));
+
+// 3. NAMA SITUS — branding dinamis (logo, judul, footer, meta tag)
+define('APP_NAME', env('APP_NAME', 'BokepAja'));

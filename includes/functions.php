@@ -118,4 +118,76 @@ function is_duplicate_key_error(PDOException $e): bool {
     return $e->getCode() === '23000'
         || (is_array($e->errorInfo) && (int)($e->errorInfo[1] ?? 0) === 1062);
 }
+
+/**
+ * Konversi durasi video (format bebas "M:SS" atau "H:MM:SS") menjadi durasi
+ * ISO-8601 yang valid untuk JSON-LD VideoObject (mis. "PT1H25M41S").
+ *
+ * @param string $duration Nilai kolom videos.duration (bisa kosong/NULL).
+ * @return string Selalu durasi ISO-8601 yang valid ("PT0S" jika kosong/tidak valid).
+ */
+function format_iso8601_duration(string $duration): string {
+    $duration = trim($duration);
+    if ($duration === '') {
+        return 'PT0S';
+    }
+    $parts = explode(':', $duration);
+    $total_seconds = 0;
+    $weight = 1;
+    foreach (array_reverse($parts) as $part) {
+        $n = (int)$part;
+        if ($n < 0) {
+            return 'PT0S';
+        }
+        // Segmen menit/detik tidak boleh >= 60 (selain jam pertama)
+        if ($weight > 1 && $n > 59) {
+            return 'PT0S';
+        }
+        $total_seconds += $n * $weight;
+        $weight *= 60;
+    }
+    if ($total_seconds <= 0) {
+        return 'PT0S';
+    }
+    $h = intdiv($total_seconds, 3600);
+    $m = intdiv($total_seconds % 3600, 60);
+    $s = $total_seconds % 60;
+    $out = 'PT';
+    if ($h > 0) { $out .= $h . 'H'; }
+    if ($m > 0 || $h > 0) { $out .= $m . 'M'; }
+    $out .= $s . 'S';
+    return $out;
+}
+
+/**
+ * Render slot iklan dinamis dari tabel `ads`. Tidak mengeluarkan APA PUN
+ * (bahkan tanpa <div> pembungkus) bila slot tidak ada, nonaktif, atau
+ * ad_code kosong — sehingga tidak ada container kosong tertinggal di layout.
+ *
+ * Semua baris ads di-cache dalam static array pada panggilan pertama,
+ * sehingga helper hanya melakukan SATU query per request.
+ *
+ * @param string $slot_key   Kunci slot (mis. 'home_top_leaderboard').
+ * @param string $css_class  Kelas CSS pembungkus opsional (kosong = output mentah).
+ */
+function render_ad_slot(string $slot_key, string $css_class = ''): void {
+    static $ads = null;
+    if ($ads === null) {
+        global $conn;
+        $ads = [];
+        $rows = $conn->query("SELECT slot_key, ad_code, is_active FROM ads")->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $row) {
+            $ads[$row['slot_key']] = $row;
+        }
+    }
+    $ad = $ads[$slot_key] ?? null;
+    if (!$ad || (int)$ad['is_active'] !== 1 || trim((string)$ad['ad_code']) === '') {
+        return; // collapse total — tidak ada output sama sekali
+    }
+    if ($css_class !== '') {
+        echo '<div class="' . htmlspecialchars($css_class) . '">' . $ad['ad_code'] . '</div>';
+    } else {
+        echo $ad['ad_code'];
+    }
+}
 ?>

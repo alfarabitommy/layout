@@ -13,7 +13,7 @@ if (!$category) {
     exit(); 
 }
 
-$page_title = "Kategori: " . htmlspecialchars($category['name']);
+$page_title = "Kategori: " . $category['name'];
 require 'partials/header.php';
 
 // --- Logika Paginasi ---
@@ -49,10 +49,8 @@ $stmt->execute();
 $videos = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 
-<!-- Iklan Atas 320x100 -->
-<div class="ad-slot-top-leaderboard">
-    <img src="https://placehold.co/320x100.png?text=Iklan+320x100" alt="Iklan">
-</div>
+<!-- Iklan Atas 320x100 (dinamis) -->
+<?php render_ad_slot('category_top_leaderboard', 'ad-slot-top-leaderboard'); ?>
 
 <div class="content-box">
     <div class="page-description">
@@ -68,7 +66,7 @@ $videos = $stmt->fetchAll(PDO::FETCH_ASSOC);
         ?>
             <div class="video-card">
                 <a href="<?php echo BASE_URL; ?>/nonton/<?php echo htmlspecialchars($video['slug']); ?>" class="thumbnail-container">
-                    <img src="<?php echo get_thumbnail_url($video['thumbnail_url']); ?>" alt="<?php echo htmlspecialchars($video['title']); ?>">
+                    <img src="<?php echo get_thumbnail_url($video['thumbnail_url']); ?>" alt="<?php echo htmlspecialchars($video['title']); ?>" loading="lazy">
                     <span class="label-hd">HD</span>
                     <?php if (!empty($video['duration'])): ?>
                         <span class="label-duration"><?php echo htmlspecialchars($video['duration']); ?></span>
@@ -77,22 +75,20 @@ $videos = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 <h3><a href="<?php echo BASE_URL; ?>/nonton/<?php echo htmlspecialchars($video['slug']); ?>"><?php echo htmlspecialchars($video['title']); ?></a></h3>
             </div>
         <?php 
-            // --- LOGIKA IKLAN RESPONSIVE ---
+            // --- LOGIKA IKLAN RESPONSIVE (dinamis) ---
             if ($video_count % 8 == 0 && $video_count != 24): ?>
-                <div class="ad-slot-in-feed ad-mobile-only"><img src="https://placehold.co/300x100.png?text=Iklan+Mobile+300x100" alt="Iklan"></div>
+                <?php render_ad_slot('category_infeed_mobile', 'ad-slot-in-feed ad-mobile-only'); ?>
             <?php endif;
             if ($video_count == 12): ?>
-                <div class="ad-slot-in-feed ad-desktop-only"><img src="https://placehold.co/300x100.png?text=Iklan+Desktop+300x100" alt="Iklan"></div>
+                <?php render_ad_slot('category_infeed_desktop', 'ad-slot-in-feed ad-desktop-only'); ?>
             <?php endif; ?>
         <?php endforeach; else: ?>
             <p>Tidak ada video di kategori ini.</p>
         <?php endif; ?>
     </div>
     
-    <!-- Iklan Bawah 300x250 -->
-    <div class="ad-slot-bottom-rectangle">
-        <img src="https://placehold.co/300x250.png?text=Iklan+300x250" alt="Iklan">
-    </div>
+    <!-- Iklan Bawah 300x250 (dinamis) -->
+    <?php render_ad_slot('category_bottom_rectangle', 'ad-slot-bottom-rectangle'); ?>
     
     <?php echo generate_pagination($total_pages, $current_page, BASE_URL . '/kategori/' . $category_slug); ?>
 </div>

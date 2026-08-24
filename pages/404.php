@@ -13,6 +13,7 @@ require_once __DIR__ . '/../includes/functions.php';
 $page_title = 'Halaman Tidak Ditemukan';
 $meta_description = 'Halaman yang Anda cari tidak ditemukan atau telah dipindahkan.';
 $meta_keywords = '404, halaman tidak ditemukan, bokep, video';
+$meta_robots = 'noindex, nofollow';
 
 require 'partials/header.php';
 ?>

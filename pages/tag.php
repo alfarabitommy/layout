@@ -7,7 +7,7 @@ $tag = $tag_stmt->fetch(PDO::FETCH_ASSOC);
 
 if (!$tag) { http_response_code(404); require '404.php'; exit(); }
 
-$page_title = "Tag: " . htmlspecialchars($tag['name']);
+$page_title = "Tag: " . $tag['name'];
 require 'partials/header.php';
 
 $videos_per_page = 24;
@@ -42,7 +42,7 @@ $videos = $stmt->fetchAll(PDO::FETCH_ASSOC);
         ?>
             <div class="video-card">
                 <a href="<?php echo BASE_URL; ?>/nonton/<?php echo htmlspecialchars($video['slug']); ?>" class="thumbnail-container">
-                    <img src="<?php echo get_thumbnail_url($video['thumbnail_url']); ?>" alt="<?php echo htmlspecialchars($video['title']); ?>">
+                    <img src="<?php echo get_thumbnail_url($video['thumbnail_url']); ?>" alt="<?php echo htmlspecialchars($video['title']); ?>" loading="lazy">
                     <span class="label-hd">HD</span>
                     <?php if (!empty($video['duration'])): ?>
                         <span class="label-duration"><?php echo htmlspecialchars($video['duration']); ?></span>

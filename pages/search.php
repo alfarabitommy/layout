@@ -2,8 +2,7 @@
 require_once __DIR__ . '/../includes/pagination.php';
 
 $search_query = trim($_GET['q'] ?? '');
-$page_title = 'Hasil Pencarian untuk: ' . htmlspecialchars($search_query);
-require 'partials/header.php';
+$page_title = 'Hasil Pencarian untuk: ' . $search_query;
 
 $videos = [];
 $total_videos = 0;
@@ -53,6 +52,14 @@ if ($search_query !== '') {
     $stmt->execute();
     $videos = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
+
+// Halaman hasil tanpa video (atau query kosong) tidak boleh terindeks
+if ($total_videos === 0) {
+    $meta_robots = 'noindex, nofollow';
+}
+
+// Header dimuat SETELAH data siap agar $meta_robots dapat diset di atas
+require 'partials/header.php';
 ?>
 
 <div class="content-box">

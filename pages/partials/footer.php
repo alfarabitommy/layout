@@ -2,9 +2,9 @@
     
     <footer>
         <div class="container">
-            <h2>BokepAja - Situs bokep terbaru dan terlengkap.</h2>
+            <h2><?php echo htmlspecialchars(APP_NAME); ?> - Situs bokep terbaru dan terlengkap.</h2>
             <p>
-                BokepAja adalah situs bokep indo, bokep jepang, bokep viral terlengkap dan terupdate setiap hari. Streaming dan download video bokep, video mesum, bokep viral dengan kualitas HD gratis. Update terbaru setiap hari.
+                <?php echo htmlspecialchars(APP_NAME); ?> adalah situs bokep indo, bokep jepang, bokep viral terlengkap dan terupdate setiap hari. Streaming dan download video bokep, video mesum, bokep viral dengan kualitas HD gratis. Update terbaru setiap hari.
             </p>
             <ul>
                 <li>Video Bokep Indo HD Terbaru</li>
@@ -14,10 +14,10 @@
                 <li>Streaming Lancar Tanpa Buffering</li>
                 <li>Semua Video Kualitas HD</li>
                 <li>Bokep Indo Terpilih</li>
-                <li>100% Gratis Tanpa Iklan</li>
+                <li>100% Gratis</li>
             </ul>
             <div class="footer-copyright">
-                <p>&copy; <?php echo date('Y'); ?> BokepAja All rights reserved</p>
+                <p>&copy; <?php echo date('Y'); ?> <?php echo htmlspecialchars(APP_NAME); ?> All rights reserved</p>
             </div>
         </div>
     </footer>

@@ -94,6 +94,7 @@ endif; ?>
 <a href="manage_video.php">Tambah Video Baru</a> | 
 <a href="manage_category.php">Kelola Kategori</a> | 
 <a href="manage_gallery.php">Kelola Galeri</a> | 
+<a href="manage_ads.php">Kelola Iklan</a> |
 <form method="post" action="logout.php" style="display:inline;">
     <?php echo csrf_field(); ?>
     <button type="submit">Logout</button>
