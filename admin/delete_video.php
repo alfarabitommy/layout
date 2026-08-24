@@ -1,34 +1,26 @@
 <?php
-session_start();
+require __DIR__ . '/_bootstrap.php';
 
-// 1. Pastikan admin sudah login
-if (!isset($_SESSION['admin_id'])) {
-    header('Location: login.php');
+// Hanya terima POST dengan token CSRF yang valid.
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_verify($_POST['csrf_token'] ?? null)) {
+    header('Location: dashboard.php?status=error');
     exit();
 }
 
-// 2. Pastikan ada ID yang dikirim
-if (!isset($_GET['id'])) {
+$id = (int)($_POST['id'] ?? 0);
+if ($id <= 0) {
     header('Location: dashboard.php');
     exit();
 }
 
-require '../includes/db.php';
-
-$id = $_GET['id'];
-
 try {
-    // 3. Siapkan dan jalankan perintah DELETE
+    // Hapus video; baris video_categories & video_tags ikut terhapus otomatis
+    // melalui FK fk_vc_video / fk_vt_video (ON DELETE CASCADE).
     $stmt = $conn->prepare("DELETE FROM videos WHERE id = ?");
     $stmt->execute([$id]);
-
-    // 4. Arahkan kembali ke dashboard setelah selesai
     header("Location: dashboard.php?status=deleted");
     exit();
-
 } catch (PDOException $e) {
-    // Jika terjadi error, arahkan kembali dengan pesan error
     header("Location: dashboard.php?status=error");
     exit();
 }
-?>

@@ -1,12 +1,5 @@
 <?php
-session_start();
-if (!isset($_SESSION['admin_id'])) {
-    header('Location: login.php');
-    exit();
-}
-require '../includes/config.php';
-require '../includes/db.php';
-require '../includes/functions.php';
+require __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../includes/pagination.php';
 
 // --- PENGATURAN FILTER, SORTING, & PAGINASI ---
@@ -91,10 +84,20 @@ $videos = $stmt->fetchAll(PDO::FETCH_ASSOC);
 <body>
 
 <h2>Welcome, Admin!</h2>
+<?php
+$flash = $_GET['status'] ?? '';
+if ($flash === 'saved')         : ?><p style="color:green;">Video berhasil disimpan.</p><?php
+elseif ($flash === 'deleted')   : ?><p style="color:green;">Video berhasil dihapus.</p><?php
+elseif ($flash === 'duplicate') : ?><p style="color:red;">Slug sudah digunakan. Gunakan judul yang berbeda.</p><?php
+elseif ($flash === 'error')     : ?><p style="color:red;">Terjadi kesalahan. Silakan coba lagi.</p><?php
+endif; ?>
 <a href="manage_video.php">Tambah Video Baru</a> | 
 <a href="manage_category.php">Kelola Kategori</a> | 
 <a href="manage_gallery.php">Kelola Galeri</a> | 
-<a href="logout.php">Logout</a>
+<form method="post" action="logout.php" style="display:inline;">
+    <?php echo csrf_field(); ?>
+    <button type="submit">Logout</button>
+</form>
 <hr>
 
 <h3>Filter Video</h3>
@@ -168,7 +171,11 @@ $videos = $stmt->fetchAll(PDO::FETCH_ASSOC);
             </td>
             <td>
                 <a href="manage_video.php?id=<?php echo $v['id']; ?>">Edit</a> | 
-                <a href="delete_video.php?id=<?php echo $v['id']; ?>" onclick="return confirm('Anda yakin?');" style="color:red;">Hapus</a>
+                <form method="post" action="delete_video.php" style="display:inline;" onsubmit="return confirm('Anda yakin?');">
+                    <input type="hidden" name="id" value="<?php echo $v['id']; ?>">
+                    <?php echo csrf_field(); ?>
+                    <button type="submit" style="color:red; background:none; border:none; cursor:pointer; text-decoration:underline;">Hapus</button>
+                </form>
             </td>
         </tr>
         <?php endforeach; else: ?>

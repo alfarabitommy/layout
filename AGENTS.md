@@ -21,10 +21,10 @@ Plain PHP 8 (no framework, no Composer, no build step) video + photo-gallery web
 - **Never commit `.env`** — credentials live only in `.env` (gitignored); `includes/config.php` / `includes/db.php` contain no secrets, only `env()` lookups with fallbacks.
 
 ## Architecture
-- `includes/` — bootstrap: `env.php` (`.env` loader + `env()` helper), `config.php` (loads env, gates error reporting on `APP_ENV`, defines `BASE_URL`), `db.php` (PDO `$conn` from env, utf8mb4 charset in DSN, `ERRMODE_EXCEPTION` + `EMULATE_PREPARES=false` + `FETCH_ASSOC`), `functions.php` (`get_thumbnail_url()`), `pagination.php` (`generate_pagination()`).
+- `includes/` — bootstrap: `env.php` (`.env` loader + `env()` helper), `config.php` (loads env, gates error reporting on `APP_ENV`, defines `BASE_URL`), `db.php` (PDO `$conn` from env, utf8mb4 charset in DSN, `ERRMODE_EXCEPTION` + `EMULATE_PREPARES=false` + `FETCH_ASSOC`), `functions.php` (`get_thumbnail_url()`, `create_slug()`, `validate_and_upload_image()`, `delete_uploaded_file()`, `is_duplicate_key_error()`), `security.php` (`secure_session_start()`, `csrf_token()`, `csrf_field()`, `csrf_verify()`, `csrf_require()`), `pagination.php` (`generate_pagination()`).
 - `pages/` — request handlers required by `index.php`'s switch; each sets SEO vars then requires `partials/header.php` … `partials/footer.php`.
 - `pages/partials/` — `header.php` (nav + meta tags, consumes `$page_title`, `$meta_description`, `$meta_keywords`, optional `$schema_markup`), `footer.php`.
-- `admin/` — CRUD area: `login.php`/`login_process.php` (bcrypt `password_verify`, session `admin_id`), `dashboard.php` (videos list w/ filter/sort/pagination), `manage_video.php`, `manage_gallery.php`, `manage_category.php`, `edit_album.php`, `delete_*.php`, `logout.php`.
+- `admin/` — CRUD area: `_bootstrap.php` (shared session hardening + auth guard + includes), `login.php`/`login_process.php` (bcrypt `password_verify`, CSRF, `session_regenerate_id`, session `admin_id`), `dashboard.php` (videos list w/ filter/sort/pagination), `manage_video.php`, `manage_gallery.php`, `manage_category.php`, `edit_album.php`, `delete_*.php` (POST + CSRF only), `logout.php` (POST + CSRF).
 - `uploads/` — static media: `gallery/` (photo uploads), `videos/` (video thumbnails). Protected by `uploads/.htaccess` (no directory listing, dotfiles denied, script extensions denied incl. multi-suffix bypass, script handlers removed) which applies recursively to both subdirs; `uploads/gallery/.gitkeep` and `uploads/videos/.gitkeep` keep the dirs tracked while media contents are gitignored.
 - `database/migrations/` — structured SQL migrations + CLI runner: `001_phase2_preflight.sql` (read-only checks), `002_phase2_cleanup.sql` (guardrail deletes, R1 placeholder cleanup, `DROP COLUMN photos.caption`), `003_phase2_indexes.sql` (B-tree + FULLTEXT), `004_phase2_constraints.sql` (UNIQUE `categories.slug` + 5 CASCADE FKs), `005_phase2_rollback.sql` (manual reversal), `run_migration.php` (PDO-based runner, tracks applied files in `migration_log`, flags `--only`/`--dry-run`/`--status`/`--force`), `README.md`.
 - Root files: `index.php` (front controller), `.htaccess` (rewrites), `.gitignore` (ignore baseline), `.env.example` (env template), `db_layout.sql` (schema/data source of truth — post-Phase 2 target state), `sitemap.php` (XML sitemap), `robots.txt`.
@@ -58,7 +58,7 @@ Plain PHP 8 (no framework, no Composer, no build step) video + photo-gallery web
 - Page flow: fetch data → set SEO vars (`$page_title`, `$meta_description`, `$meta_keywords`, optionally `$schema_markup` JSON-LD) → `require 'partials/header.php';` → output → `require 'partials/footer.php';`.
 - 404 pattern: `http_response_code(404); require '404.php'; exit();` (from inside a page, `require '404.php'` relative to `pages/`).
 - Escape output with `htmlspecialchars()`; resolve thumbnails via `get_thumbnail_url()` (accepts absolute URL or BASE_URL-relative path).
-- Admin guards: `session_start();` then `if (!isset($_SESSION['admin_id'])) { header('Location: login.php'); exit(); }`.
+- Admin guards: `require __DIR__ . '/_bootstrap.php';` (loads config/db/functions/security, `secure_session_start()`, redirects to `login.php` when `!isset($_SESSION['admin_id'])`). All state-changing admin endpoints (delete, logout, login, CRUD saves, photo ops) require `POST` + a valid CSRF token via `csrf_verify()`; every POST form embeds `<?php echo csrf_field(); ?>`. Uploads go through `validate_and_upload_image()` (finfo MIME whitelist, 5 MB cap, random filenames); file deletions use `delete_uploaded_file()` (uploads/-rooted, realpath-contained).
 - Visibility rule for content: public queries filter `publish_at <= NOW()`.
 - UI copy and slugs are Indonesian; keep that when editing user-facing text.
 
@@ -74,7 +74,14 @@ Plain PHP 8 (no framework, no Composer, no build step) video + photo-gallery web
   - Added B-Tree indexes (`idx_vc_category_id`, `idx_vt_tag_id`, `idx_categories_name`), FULLTEXT `ft_videos_title_meta`, UNIQUE `categories.slug`, and 5 `ON DELETE CASCADE` foreign keys.
   - Regenerated the `db_layout.sql` blueprint to the post-migration target state; verified live (20/20 structural checks, 11/11 cascade/app-query tests).
   - Full details: `reports/audits/05_phase2_pre_migration_audit.md`, `reports/audits/06_phase2_execution_report.md`.
-- **Next milestone — Phase 3: Backend Refactoring, Bug Fixes & Security Hardening** (resolve broken `pages/ajax_related.php`, populate `pages/404.php` (currently empty), refactor GET-based deletes in `admin/delete_*.php` to POST + CSRF tokens, add upload validation; also switch `pages/search.php` to `MATCH ... AGAINST` and update the stale `ON DELETE SET NULL` comment in `admin/delete_category.php`).
+- **Phase 3 — Backend Refactoring, Bug Fixes & Security Hardening: COMPLETED** ✅
+  - Added zero-dependency CSRF + session hardening (`includes/security.php`: `secure_session_start`, `csrf_token`/`csrf_field`/`csrf_verify`/`csrf_require`) and a shared admin bootstrap (`admin/_bootstrap.php`).
+  - Converted all admin deletes + logout to POST with CSRF verification; login now regenerates the session ID and is CSRF-protected; hardened session cookies (HttpOnly, SameSite=Lax, conditional Secure).
+  - Hardened uploads via `validate_and_upload_image()` (finfo MIME whitelist jpeg/png/webp, 5 MB cap, `random_bytes` filenames, extension from detected MIME) and safe `delete_uploaded_file()` (uploads/-rooted + realpath containment).
+  - Fixed `pages/ajax_related.php` (JOIN `video_categories`), implemented the previously-empty `pages/404.php`, removed the duplicate category query in `pages/partials/header.php`, switched `pages/search.php` to `MATCH ... AGAINST ... IN BOOLEAN MODE` (FULLTEXT `ft_videos_title_meta`) with a `LIKE` fallback for short queries.
+  - Deduplicated `createSlug()` into shared `create_slug()`; unified `manage_gallery.php`'s duplicate `add_album` handler (preserving `meta_description`); added `is_duplicate_key_error()` (23000/1062) try/catch with user-friendly `?status=duplicate|error` flash banners; fixed the stale `ON DELETE SET NULL` comment in `delete_category.php`.
+  - Full details: `reports/audits/07_phase3_pre_refactor_audit.md`, `reports/audits/08_phase3_execution_report.md`.
+- **Next milestone** — none defined (Phase 1–3 complete); future work should follow the Phase-3 security conventions above (POST + CSRF for state changes, validated uploads, `_bootstrap.php` for admin pages).
 
 ## Notes
 - (empty)

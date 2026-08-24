@@ -16,9 +16,6 @@ $stmt = $conn->query($sql);
 $categories_menu = $stmt->fetchAll(PDO::FETCH_ASSOC);
 ?>
 <?php
-$stmt = $conn->query("SELECT slug, name FROM categories ORDER BY CASE name WHEN 'Bokep Indo' THEN 1 WHEN 'Bokep Jilbab' THEN 2 WHEN 'Bokep Jepang' THEN 3 WHEN 'Bokep Barat' THEN 4 ELSE 5 END ASC");
-$categories_menu = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
 // Default Meta Tags
 $site_name = "BokepAja";
 $default_description = "BokepAja adalah situs nonton video bokep terbaru dan terlengkap. Streaming bokep indo, bokep jepang, bokep jilbab, dan bokep viral kualitas HD.";

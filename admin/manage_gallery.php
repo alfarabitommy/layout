@@ -1,71 +1,43 @@
 <?php
-session_start();
-if (!isset($_SESSION['admin_id'])) {
-    header('Location: login.php');
-    exit();
-}
-require '../includes/config.php';
-require '../includes/db.php';
-require '../includes/functions.php';
+require __DIR__ . '/_bootstrap.php';
 require_once __DIR__ . '/../includes/pagination.php';
 
-function createSlug($text) {
-    $text = strtolower($text);
-    $text = preg_replace('/[^a-z0-9]+/', '-', $text);
-    $text = trim($text, '-');
-    if (empty($text)) { return 'album-' . time(); }
-    return $text;
-}
-
+// --- LOGIKA FORM TAMBAH ALBUM BARU (handler tunggal; meta_description dipertahankan) ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_album'])) {
-    $title = $_POST['title'];
-    $slug = createSlug($title);
-    $meta_description = $_POST['meta_description']; // Ambil data meta description
-    $publish_at = !empty($_POST['publish_at']) ? $_POST['publish_at'] . ':00' : date('Y-m-d H:i:s');
-    
+    // Proteksi CSRF
+    if (!csrf_verify($_POST['csrf_token'] ?? null)) {
+        header("Location: manage_gallery.php?status=error");
+        exit();
+    }
+
+    $title           = trim($_POST['title'] ?? '');
+    $slug            = create_slug($title, 'album');
+    $meta_description = trim($_POST['meta_description'] ?? '');
+    $publish_at      = !empty($_POST['publish_at']) ? $_POST['publish_at'] . ':00' : date('Y-m-d H:i:s');
+
     $cover_image_path = '';
-    if (isset($_FILES['cover_image']) && $_FILES['cover_image']['error'] == 0) {
-        $target_dir = "../uploads/gallery/";
-        if (!is_dir($target_dir)) { mkdir($target_dir, 0755, true); }
-        $file_name = uniqid() . '-' . basename($_FILES["cover_image"]["name"]);
-        $target_file = $target_dir . $file_name;
-        if (move_uploaded_file($_FILES["cover_image"]["tmp_name"], $target_file)) {
-            $cover_image_path = "uploads/gallery/" . $file_name;
+    if (isset($_FILES['cover_image']) && $_FILES['cover_image']['error'] === UPLOAD_ERR_OK) {
+        $upload = validate_and_upload_image($_FILES['cover_image'], 'uploads/gallery');
+        if ($upload['success']) {
+            $cover_image_path = $upload['path'];
         }
     }
 
-    if (!empty($cover_image_path)) {
+    if ($cover_image_path === '') {
+        // Sampul wajib — jangan simpan album tanpa cover
+        header("Location: manage_gallery.php?status=no-cover");
+        exit();
+    }
+
+    try {
         $stmt = $conn->prepare("INSERT INTO photo_albums (title, slug, cover_image_url, meta_description, publish_at) VALUES (?, ?, ?, ?, ?)");
         $stmt->execute([$title, $slug, $cover_image_path, $meta_description, $publish_at]);
+        header("Location: manage_gallery.php?status=added");
+    } catch (PDOException $e) {
+        delete_uploaded_file($cover_image_path); // bersihkan file yang gagal tersimpan
+        $status = is_duplicate_key_error($e) ? 'duplicate' : 'error';
+        header("Location: manage_gallery.php?status=$status");
     }
-    
-    header("Location: manage_gallery.php?status=added");
-    exit();
-}
-
-// --- LOGIKA FORM TAMBAH ALBUM BARU ---
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_album'])) {
-    $title = $_POST['title'];
-    $slug = createSlug($title);
-    $publish_at = !empty($_POST['publish_at']) ? $_POST['publish_at'] : date('Y-m-d H:i:s');
-    
-    $cover_image_path = '';
-    if (isset($_FILES['cover_image']) && $_FILES['cover_image']['error'] == 0) {
-        $target_dir = "../uploads/gallery/";
-        if (!is_dir($target_dir)) { mkdir($target_dir, 0755, true); }
-        $file_name = uniqid() . '-' . basename($_FILES["cover_image"]["name"]);
-        $target_file = $target_dir . $file_name;
-        if (move_uploaded_file($_FILES["cover_image"]["tmp_name"], $target_file)) {
-            $cover_image_path = "uploads/gallery/" . $file_name;
-        }
-    }
-
-    if (!empty($cover_image_path)) {
-        $stmt = $conn->prepare("INSERT INTO photo_albums (title, slug, cover_image_url, publish_at) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$title, $slug, $cover_image_path, $publish_at]);
-    }
-    
-    header("Location: manage_gallery.php?status=added");
     exit();
 }
 
@@ -135,14 +107,22 @@ $albums = $stmt->fetchAll(PDO::FETCH_ASSOC);
 </head>
 <body>
     <h2>Kelola Galeri Foto</h2>
+    <?php
+    $flash = $_GET['status'] ?? '';
+    if ($flash === 'added')          : ?><p style="color:green;">Album berhasil ditambahkan.</p><?php
+    elseif ($flash === 'deleted')    : ?><p style="color:green;">Album berhasil dihapus.</p><?php
+    elseif ($flash === 'duplicate')  : ?><p style="color:red;">Slug sudah digunakan. Gunakan judul yang berbeda.</p><?php
+    elseif ($flash === 'no-cover')   : ?><p style="color:red;">Sampul (cover) album wajib diunggah dan harus berupa file JPG/PNG/WEBP.</p><?php
+    elseif ($flash === 'error')      : ?><p style="color:red;">Terjadi kesalahan. Silakan coba lagi.</p><?php
+    endif; ?>
     <a href="dashboard.php">&laquo; Kembali ke Dashboard</a><hr>
 
     <div class="form-container">
         <h3>Tambah Album Baru</h3>
         <form method="post" enctype="multipart/form-data">
+            <?php echo csrf_field(); ?>
             <p>Judul Album: <br><input type="text" name="title" required size="50"></p>
             <p>Gambar Sampul (Cover): <br><input type="file" name="cover_image" required></p>
-            <!-- INPUT BARU UNTUK META DESCRIPTION -->
             <p>Meta Description: (Deskripsi singkat untuk Google, maks 155 karakter)<br>
             <textarea name="meta_description" rows="3" cols="50"></textarea></p>
             <p>Jadwal Tayang: (Kosongkan untuk tayang sekarang)<br><input type="datetime-local" name="publish_at"></p>
@@ -182,7 +162,11 @@ $albums = $stmt->fetchAll(PDO::FETCH_ASSOC);
                 </td>
                 <td>
                     <a href="edit_album.php?id=<?php echo $album['id']; ?>">Edit/Tambah Foto</a> |
-                    <a href="delete_album.php?id=<?php echo $album['id']; ?>" onclick="return confirm('Yakin ingin menghapus album ini beserta semua fotonya?');" style="color:red;">Hapus</a>
+                    <form method="post" action="delete_album.php" style="display:inline;" onsubmit="return confirm('Yakin ingin menghapus album ini beserta semua fotonya?');">
+                        <input type="hidden" name="id" value="<?php echo $album['id']; ?>">
+                        <?php echo csrf_field(); ?>
+                        <button type="submit" style="color:red; background:none; border:none; cursor:pointer; text-decoration:underline;">Hapus</button>
+                    </form>
                 </td>
             </tr>
             <?php endforeach; else: ?>

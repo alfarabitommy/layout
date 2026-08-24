@@ -1,36 +1,27 @@
 <?php
-session_start();
+require __DIR__ . '/_bootstrap.php';
 
-// 1. Pastikan admin sudah login
-if (!isset($_SESSION['admin_id'])) {
-    header('Location: login.php');
+// Hanya terima POST dengan token CSRF yang valid.
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !csrf_verify($_POST['csrf_token'] ?? null)) {
+    header('Location: manage_category.php?status=error');
     exit();
 }
 
-// 2. Pastikan ada ID yang dikirim
-if (!isset($_GET['id'])) {
+$id = (int)($_POST['id'] ?? 0);
+if ($id <= 0) {
     header('Location: manage_category.php');
     exit();
 }
 
-require '../includes/db.php';
-
-$id = $_GET['id'];
-
 try {
-    // 3. Siapkan dan jalankan perintah DELETE
-    // Catatan: Video yang menggunakan kategori ini akan memiliki category_id = NULL
-    // karena aturan ON DELETE SET NULL di database kita.
+    // Baris video_categories untuk kategori ini terhapus otomatis
+    // melalui FK fk_vc_category (ON DELETE CASCADE). Video TIDAK ikut
+    // terhapus dan tetap memiliki kategori lain yang dimilikinya.
     $stmt = $conn->prepare("DELETE FROM categories WHERE id = ?");
     $stmt->execute([$id]);
-
-    // 4. Arahkan kembali ke halaman kelola kategori
     header("Location: manage_category.php?status=deleted");
     exit();
-
 } catch (PDOException $e) {
-    // Jika terjadi error, arahkan kembali dengan pesan error
     header("Location: manage_category.php?status=error");
     exit();
 }
-?>

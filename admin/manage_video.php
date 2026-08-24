@@ -1,17 +1,5 @@
 <?php
-session_start();
-if (!isset($_SESSION['admin_id'])) { header('Location: login.php'); exit(); }
-require '../includes/config.php';
-require '../includes/db.php';
-require '../includes/functions.php';
-
-function createSlug($text) {
-    $text = strtolower($text);
-    $text = preg_replace('/[^a-z0-9]+/', '-', $text);
-    $text = trim($text, '-');
-    if (empty($text)) { return 'n-a-' . time(); }
-    return $text;
-}
+require __DIR__ . '/_bootstrap.php';
 
 $video = null; 
 $current_tags_str = ''; 
@@ -20,7 +8,7 @@ $current_categories = []; // Simpan ID kategori yang sudah terpilih
 
 if (isset($_GET['id'])) {
     $stmt = $conn->prepare("SELECT * FROM videos WHERE id = ?");
-    $stmt->execute([$_GET['id']]);
+    $stmt->execute([(int)$_GET['id']]);
     $video = $stmt->fetch(PDO::FETCH_ASSOC);
     if ($video) {
         $page_title = 'Edit Video: ' . htmlspecialchars($video['title']);
@@ -38,33 +26,45 @@ if (isset($_GET['id'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    // Proteksi CSRF
+    if (!csrf_verify($_POST['csrf_token'] ?? null)) {
+        header("Location: dashboard.php?status=error");
+        exit();
+    }
+
     $conn->beginTransaction();
     try {
-        $id = $_POST['id'];
-        $title = $_POST['title'];
-        $slug = createSlug($title);
-        $embed = $_POST['embed_code'];
-        $duration = $_POST['duration'];
-        $meta_description = $_POST['meta_description'];
+        $id = (int)($_POST['id'] ?? 0);
+        $title = trim($_POST['title'] ?? '');
+        $slug = create_slug($title);
+        $embed = $_POST['embed_code'] ?? '';
+        $duration = $_POST['duration'] ?? '';
+        $meta_description = $_POST['meta_description'] ?? '';
         $publish_at = !empty($_POST['publish_at']) ? $_POST['publish_at'] : date('Y-m-d H:i:s');
-        
-        $thumbnail_path = $_POST['existing_thumbnail'] ?? '';
+
+        // Ambil thumbnail lama dari DATABASE (bukan dari hidden field) —
+        // menghilangkan vektor path traversal pada unlink. File lama hanya
+        // dihapus SETELAH commit sukses (hindari data loss jika UPDATE gagal).
+        $old_thumbnail_path = '';
+        if ($id) {
+            $old_stmt = $conn->prepare("SELECT thumbnail_url FROM videos WHERE id = ?");
+            $old_stmt->execute([$id]);
+            $old_thumbnail_path = (string)$old_stmt->fetchColumn();
+        }
+        $thumbnail_path = $old_thumbnail_path;
+        $new_uploaded_path = null;
+
         if (isset($_FILES['thumbnail_file']) && $_FILES['thumbnail_file']['error'] === UPLOAD_ERR_OK) {
-            if ($thumbnail_path && strpos($thumbnail_path, 'http') !== 0 && file_exists("../" . $thumbnail_path)) {
-                unlink("../" . $thumbnail_path);
-            }
-            $target_dir = "../uploads/videos/";
-            if (!is_dir($target_dir)) { mkdir($target_dir, 0755, true); }
-            $file_name = uniqid() . '-' . basename($_FILES["thumbnail_file"]["name"]);
-            $target_file = $target_dir . $file_name;
-            if (move_uploaded_file($_FILES["thumbnail_file"]["tmp_name"], $target_file)) {
-                $thumbnail_path = "uploads/videos/" . $file_name;
+            $upload = validate_and_upload_image($_FILES['thumbnail_file'], 'uploads/videos');
+            if ($upload['success']) {
+                $new_uploaded_path = $upload['path'];
+                $thumbnail_path = $new_uploaded_path;
             }
         }
 
         if ($id) { // Mode UPDATE
             $stmt = $conn->prepare("UPDATE videos SET title=?, slug=?, embed_code=?, thumbnail_url=?, duration=?, meta_description=?, publish_at=? WHERE id=?");
-        $stmt->execute([$title, $slug, $embed, $thumbnail_path, $duration, $meta_description, $publish_at, $id]);
+            $stmt->execute([$title, $slug, $embed, $thumbnail_path, $duration, $meta_description, $publish_at, $id]);
             $video_id = $id;
         } else { // Mode INSERT
             $stmt = $conn->prepare("INSERT INTO videos (title, slug, embed_code, thumbnail_url, duration, meta_description, publish_at) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -72,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $video_id = $conn->lastInsertId();
         }
 
-        // --- LOGIKA BARU UNTUK KATEGORI GANDA ---
+        // --- LOGIKA KATEGORI GANDA ---
         $conn->prepare("DELETE FROM video_categories WHERE video_id = ?")->execute([$video_id]);
         if (!empty($_POST['categories']) && is_array($_POST['categories'])) {
             $cat_stmt = $conn->prepare("INSERT INTO video_categories (video_id, category_id) VALUES (?, ?)");
@@ -81,29 +81,53 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        // --- Logika untuk memproses tags (tetap sama) ---
+        // --- LOGIKA TAGS ---
         $conn->prepare("DELETE FROM video_tags WHERE video_id = ?")->execute([$video_id]);
         if (!empty($_POST['tags'])) {
             $tags_input = array_filter(array_unique(array_map('trim', explode(',', $_POST['tags']))));
             foreach ($tags_input as $tag_name) {
-                if (empty($tag_name)) continue;
-                $tag_slug = createSlug($tag_name);
+                if ($tag_name === '') continue;
+                $tag_slug = create_slug($tag_name);
                 $tag_stmt = $conn->prepare("SELECT id FROM tags WHERE slug = ?");
                 $tag_stmt->execute([$tag_slug]);
                 $tag = $tag_stmt->fetch();
-                if ($tag) { $tag_id = $tag['id']; } 
-                else {
-                    $conn->prepare("INSERT INTO tags (name, slug) VALUES (?, ?)")->execute([$tag_name, $tag_slug]);
-                    $tag_id = $conn->lastInsertId();
+                if ($tag) {
+                    $tag_id = $tag['id'];
+                } else {
+                    try {
+                        $conn->prepare("INSERT INTO tags (name, slug) VALUES (?, ?)")->execute([$tag_name, $tag_slug]);
+                        $tag_id = $conn->lastInsertId();
+                    } catch (PDOException $e) {
+                        if (!is_duplicate_key_error($e)) { throw $e; }
+                        // Race: slug baru saja dibuat request lain — pakai id yang sudah ada
+                        $tag_stmt = $conn->prepare("SELECT id FROM tags WHERE slug = ?");
+                        $tag_stmt->execute([$tag_slug]);
+                        $tag = $tag_stmt->fetch();
+                        $tag_id = $tag['id'];
+                    }
                 }
                 $conn->prepare("INSERT INTO video_tags (video_id, tag_id) VALUES (?, ?)")->execute([$video_id, $tag_id]);
             }
         }
-        
+
         $conn->commit();
+
+        // Sukses — baru hapus file thumbnail lama (jika diganti)
+        if ($new_uploaded_path !== null) {
+            delete_uploaded_file($old_thumbnail_path);
+        }
         header("Location: dashboard.php?status=saved");
         exit();
-    } catch (Exception $e) { $conn->rollBack(); die("Error: " . $e->getMessage()); }
+    } catch (PDOException $e) {
+        $conn->rollBack();
+        // Bersihkan file baru yang gagal tersimpan (yatim)
+        if ($new_uploaded_path !== null) {
+            delete_uploaded_file($new_uploaded_path);
+        }
+        $status = is_duplicate_key_error($e) ? 'duplicate' : 'error';
+        header("Location: dashboard.php?status=$status");
+        exit();
+    }
 }
 
 $all_categories = $conn->query("SELECT id, name FROM categories ORDER BY name ASC")->fetchAll(PDO::FETCH_ASSOC);
@@ -127,9 +151,15 @@ $all_categories = $conn->query("SELECT id, name FROM categories ORDER BY name AS
 </head>
 <body>
     <h2><?php echo $page_title; ?></h2>
+    <?php
+    $flash = $_GET['status'] ?? '';
+    if ($flash === 'saved')         : ?><p style="color:green;">Video berhasil disimpan.</p><?php
+    elseif ($flash === 'duplicate') : ?><p style="color:red;">Slug sudah digunakan. Gunakan judul yang berbeda.</p><?php
+    elseif ($flash === 'error')     : ?><p style="color:red;">Terjadi kesalahan. Silakan coba lagi.</p><?php
+    endif; ?>
     <form method="post" enctype="multipart/form-data">
         <input type="hidden" name="id" value="<?php echo $video['id'] ?? ''; ?>">
-        <input type="hidden" name="existing_thumbnail" value="<?php echo $video['thumbnail_url'] ?? ''; ?>">
+        <?php echo csrf_field(); ?>
         
         <p>Judul: <br><input type="text" name="title" value="<?php echo htmlspecialchars($video['title'] ?? ''); ?>" required size="50"></p>
         <p>Embed Code: <br><textarea name="embed_code" required rows="5" cols="50"><?php echo htmlspecialchars($video['embed_code'] ?? ''); ?></textarea></p>
